@@ -653,3 +653,139 @@ suite "Log Reader":
         )
 
         check duration == 100.0
+
+    test "Identifies the busies incident":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Conenction timeout"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:10:00Z",
+                level: "ERROR",
+                message: "Connection unstable"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:10:20Z",
+                level: "ERROR",
+                message: "Connection lost"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        let busiesIndex = findBusiestIncidentIndex(incidents)
+
+        check busiesIndex == 1
+
+    test "Return negative one when no incidents exist":
+        let incidents: seq[seq[LogEntry]] = @[]
+
+        let busiesIndex = findBusiestIncidentIndex(incidents)
+
+        check busiesIndex == -1
+
+    test "Keeps earliest incident when event counts tie":
+        let entry = LogEntry(
+            timestamp: "2026-11-23T10:00:00Z",
+            level: "ERROR",
+            message: "Connection lost"
+        )
+
+        let incidents = @[
+            @[entry, entry, entry],
+            @[entry, entry, entry],
+            @[entry]
+        ]
+
+        let busiesIndex = findBusiestIncidentIndex(incidents)
+
+        check busiesIndex == 0
+
+    test "Identifies the longest incident":
+        let incidents = @[
+            @[
+                LogEntry(
+                    timestamp: "2026-11-23T10:00:00Z",
+                    level: "ERROR",
+                    message: "First error"
+                ),
+                LogEntry(
+                    timestamp: "2026-11-23T10:00:10Z",
+                    level: "ERROR",
+                    message: "Second error"
+                )
+            ],
+            @[
+                LogEntry(
+                    timestamp: "2026-11-23T10:10:00Z",
+                    level: "ERROR",
+                    message: "Third error"
+                ),
+                LogEntry(
+                    timestamp: "2026-11-23T10:10:50Z",
+                    level: "ERROR",
+                    message: "Fourth error"
+                )
+            ]
+        ]
+
+        let longestIndex = findLongestIncidentIndex(incidents)
+
+        check longestIndex == 1
+
+    test "Returns negative one when finding longest among no incidents":
+        let incidents: seq[seq[LogEntry]] = @[]
+
+        let longestIndex = findLongestIncidentIndex(incidents)
+
+        check longestIndex == -1
+
+    test "Keeps earliest incident when duration tie":   
+        let incidents = @[
+            @[
+                LogEntry(
+                    timestamp: "2026-11-23T10:00:00Z",
+                    level: "ERROR",
+                    message: "First error"
+                ),
+                LogEntry(
+                    timestamp: "2026-11-23T10:00:30Z",
+                    level: "ERROR",
+                    message: "Second error"
+                )
+            ],
+            @[
+                LogEntry(
+                    timestamp: "2026-11-23T11:10:00Z",
+                    level: "ERROR",
+                    message: "Third error"
+                ),
+                LogEntry(
+                    timestamp: "2026-11-23T11:10:30Z",
+                    level: "ERROR",
+                    message: "Fourth error"
+                )
+            ]
+        ]
+        
+        let longestIndex = findLongestIncidentIndex(incidents)
+
+        check longestIndex == 0
+
+    test "Distinguish busiest and longest incidents":
+        let incidents = @[
+            @[
+                LogEntry(timestamp: "2026-11-23T10:00:00Z", level: "ERROR", message: "A"),
+                LogEntry(timestamp: "2026-11-23T10:00:10Z", level: "ERROR", message: "B"),
+                LogEntry(timestamp: "2026-11-23T10:00:20Z", level: "ERROR", message: "C")
+            ],
+            @[
+                LogEntry(timestamp: "2026-11-23T11:00:00Z", level: "ERROR", message: "D"),
+                LogEntry(timestamp: "2026-11-23T11:00:50Z", level: "ERROR", message: "E"),
+            ]
+        ]
+
+        check findBusiestIncidentIndex(incidents) == 0
+        check findLongestIncidentIndex(incidents) == 1

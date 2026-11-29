@@ -295,6 +295,42 @@ proc groupEntriesByGap*(
 
     result.add currentGroup
 
+proc findBusiestIncidentIndex*(
+    incidents: seq[seq[LogEntry]]
+): int = 
+
+    if incidents.len == 0:
+        return -1
+    
+    result = 0
+
+    for i in 1..<incidents.len:
+        if incidents[i].len > incidents[result].len:
+            result = i
+
+proc findLongestIncidentIndex*(
+    incidents: seq[seq[LogEntry]]
+): int = 
+
+    if incidents.len == 0:
+        return -1
+    
+    result = 0
+
+    for i in 1..<incidents.len:
+        let currentDuration = calculateTimeGap(
+            incidents[i][0],
+            incidents[i][incidents[i].len - 1]
+        )
+
+        let longDuration = calculateTimeGap(
+            incidents[result][0],
+            incidents[result][incidents[result].len - 1]
+        )
+
+        if currentDuration > longDuration:
+            result = i
+
 proc main() =
     var options: CliOptions
 
@@ -372,6 +408,23 @@ proc main() =
             let duration = calculateTimeGap(incident[0], incident[incident.len - 1])
 
             echo " Incident ", i + 1, ": ", incident.len, " event(s), started at ", incident[0].timestamp, ", ended at ", incident[incident.len - 1].timestamp, ", duration: ", duration, "s"
+    
+        let busiesIndex = findBusiestIncidentIndex(incidents)
+
+        if busiesIndex >= 0:
+            echo "Busiest incident: ", busiesIndex + 1, " (", incidents[busiesIndex].len, " events)"
+
+        let longestIndex = findLongestIncidentIndex(incidents)
+
+        if longestIndex >= 0:
+            let longestIncident = incidents[longestIndex]
+
+            let duration = calculateTimeGap(
+                longestIncident[0],
+                longestIncident[longestIncident.len - 1]
+            )
+
+            echo "Longest incident: ", longestIndex + 1, " (", duration, " seconds)"
 
     echo selectedLevel, " events:"
 
