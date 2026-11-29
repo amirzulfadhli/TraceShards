@@ -272,6 +272,29 @@ proc parseCliArguments*(args: seq[string]): CliOptions =
     if positionalCount == 3:
         result.keyword = args[2]
 
+proc groupEntriesByGap*(
+    entries: seq[LogEntry],
+    maxGap: float
+): seq[seq[LogEntry]] =
+
+    if entries.len == 0:
+        return @[]
+    
+    let sortedEntries = sortEntriesChronologically(entries)
+
+    var currentGroup = @[sortedentries[0]]
+
+    for i in 1..<sortedentries.len:
+        let gap = calculateTimeGap(sortedentries[i - 1], sortedentries[i])
+
+        if gap <= maxGap:
+            currentGroup.add(sortedentries[i])
+        else:
+            result.add currentGroup
+            currentGroup = @[sortedentries[i]]
+
+    result.add currentGroup
+
 proc main() =
     var options: CliOptions
 
@@ -340,6 +363,16 @@ proc main() =
     matches = sortEntriesChronologically(matches)
 
     echo "Matching events: ", matches.len
+
+    if hasGapOtion:
+        let incidents = groupEntriesByGap(matches, gapThreshold)
+        echo "Incident groups: ", incidents.len
+
+        for i, incident in incidents:
+            let duration = calculateTimeGap(incident[0], incident[incident.len - 1])
+
+            echo " Incident ", i + 1, ": ", incident.len, " event(s), started at ", incident[0].timestamp, ", ended at ", incident[incident.len - 1].timestamp, ", duration: ", duration, "s"
+
     echo selectedLevel, " events:"
 
     if matches.len == 0:

@@ -504,3 +504,152 @@ suite "Log Reader":
         let option =parseCliArguments(@["--help"])
 
         check option.showHelp == true
+
+    test "Groups nearby log events into incidents":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection unstable:"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:02Z",
+                level: "ERROR",
+                message: "Connection lost:"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:05:00Z",
+                level: "ERROR",
+                message: "Connection timeout:"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries,  60.0)
+
+        check incidents.len == 2
+        check incidents[0].len == 2
+        check incidents[1].len == 1
+
+    test "Groups events exactly at the gap threshold":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection unstable:"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:01:00Z",
+                level: "ERROR",
+                message: "Connection lost:"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 1
+        check incidents[0].len == 2
+    
+    test "Return no incidents for empty entries":
+        let entries: seq[LogEntry] = @[]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 0
+
+    test "Groups unsorted log entries chronologically":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:05:00Z",
+                level: "ERROR",
+                message: "Connection timeout:"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection unstable:"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:02Z",
+                level: "ERROR",
+                message: "Connection lost:"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 2
+        check incidents[0].len == 2
+        check incidents[1].len == 1
+
+        check incidents[0][0].timestamp == "2026-11-23T10:00:00Z"
+        check incidents[0][1].timestamp == "2026-11-23T10:00:02Z"
+
+    test "Groups event by consecutive gaps":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "First error"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:50Z",
+                level: "ERROR",
+                message: "Second error"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:01:40Z",
+                level: "ERROR",
+                message: "Third error"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 1
+        check incidents[0].len == 3
+
+    test "Creates one incident from a signle event":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection lost"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 1
+        check incidents[0].len == 1
+        check incidents[0][0].message == "Connection lost"
+
+    test "Calculates duration of multi-event incident":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "First error"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:50Z",
+                level: "ERROR",
+                message: "Second error"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:01:40Z",
+                level: "ERROR",
+                message: "Third error"
+            ),
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        check incidents.len == 1
+
+        let incident = incidents[0]
+        let duration = calculateTimeGap(
+            incident[0],
+            incident[incident.len - 1]
+        )
+
+        check duration == 100.0
