@@ -938,3 +938,120 @@ suite "Log Reader":
             check e.msg == "Report export requires --gap"
         
         check rejected
+
+    test "Parses report option before gap option":
+        let options = parseCliArguments(@[
+            "samples/timeline_demo.log",
+            "ERROR",
+            "--report",
+            "incidents.txt",
+            "--gap",
+            "60"
+        ])
+
+        check options.filePath == "samples/timeline_demo.log"
+        check options.severity == "ERROR"
+        check options.reportPath == "incidents.txt"
+        check options.hasGapOption == true
+        check options.gapThreshold == 60.0
+
+    test "Parses gap option before severity":
+        let options = parseCliArguments(@[
+            "samples/timeline_demo.log",
+            "--gap",
+            "60",
+            "ERROR",
+            "--report",
+            "incidents.txt"
+        ])
+
+        check options.filePath == "samples/timeline_demo.log"
+        check options.severity == "ERROR"
+        check options.hasGapOption == true
+        check options.gapThreshold == 60.0
+        check options.reportPath == "incidents.txt"
+
+    test "Parses gap option between severity and keyword":
+        let options = parseCliArguments(@[
+            "samples/timeline_demo.log",
+            "ERROR",
+            "--gap",
+            "60",
+            "connection",
+            "--report",
+            "incidents.txt"
+        ])
+
+        check options.filePath == "samples/timeline_demo.log"
+        check options.severity == "ERROR"
+        check options.keyword == "connection"
+        check options.hasGapOption == true
+        check options.gapThreshold == 60.0
+        check options.reportPath == "incidents.txt"
+
+    test "Rejects missing gap value before report option":
+        var rejected = false
+
+        try: 
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "ERROR",
+                "--gap",
+                "--report",
+                "incidents.txt"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Missing value for --gap"
+        
+        check rejected
+
+    test "Rejects unknown CLI options":
+        var rejected = false
+
+        try:
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "ERROR",
+                "--agp"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Unknown option: --agp"
+
+        check rejected
+
+    test "Rejects option like report filename":
+        var rejected = false
+
+        try:
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "ERROR",
+                "--gap",
+                "60",
+                "--report",
+                "--output"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Missing value for --report"
+
+        check rejected
+
+    test "Rejects missing report filename after gap option":
+        var rejected = false
+
+        try:
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "ERROR",
+                "--gap",
+                "60",
+                "--report"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Missing value for --report"
+        
+        check rejected

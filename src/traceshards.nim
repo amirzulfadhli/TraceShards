@@ -215,6 +215,47 @@ proc parseCliArguments*(args: seq[string]): CliOptions =
         result.showHelp = true
         return
 
+    var positionalArgs: seq[string] = @[]
+    var optionArgs: seq[string] = @[]
+    var i = 0
+
+    while i < args.len:
+        if args[i].startsWith("--") and args[i] notin ["--gap", "--report"]:
+            raise newException(
+                ValueError,
+                "Unknown option: " & args[i]
+            )
+
+        if args[i] in ["--gap", "--report"]:
+            if i + 1 < args.len and args[i + 1].startsWith("--"):
+                raise newException(
+                    ValueError,
+                    "Missing value for " & args[i]
+                )
+
+        if args[i] in ["--gap", "--report"] and i + 1 < args.len:
+            optionArgs.add(args[i])
+            optionArgs.add(args[i + 1])
+            i += 2
+        else:
+            positionalArgs.add(args[i])
+            inc i
+
+    var normalArgs = positionalArgs
+
+    for optionName in ["--gap", "--report"]:
+        var j = 0
+
+        while j + 1 < optionArgs.len:
+            if optionArgs[j] == optionName:
+                normalArgs.add(optionArgs[j])
+                normalArgs.add(optionArgs[j + 1])
+
+            j += 2
+
+    if normalArgs != args:
+        return parseCliArguments(normalArgs)
+
     var reportCount = 0
 
     for arg in args:
