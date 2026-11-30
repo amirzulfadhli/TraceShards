@@ -202,9 +202,10 @@ type
         filePath*: string
         severity*: string
         keyword*: string
-        hasGapOtion*: bool
+        hasGapOption*: bool
         gapThreshold*: float
         showHelp*: bool
+        reportPath*: string
 
 proc parseCliArguments*(args: seq[string]): CliOptions = 
     if args.len == 0:
@@ -212,6 +213,41 @@ proc parseCliArguments*(args: seq[string]): CliOptions =
 
     if args.len == 1 and args[0] == "--help":
         result.showHelp = true
+        return
+
+    var reportCount = 0
+
+    for arg in args:
+        if arg == "--report":
+            inc reportCount
+    
+    if reportCount > 1:
+        raise newException(
+            ValueError,
+            "Duplicate -- report option"
+        )
+    
+    if args.len > 0 and args[^1] == "--report":
+        raise newException(
+            ValueError,
+            "Missing value for --report"
+        )
+
+    if args.len >= 2 and args[args.len - 2] == "--report":
+        result = parseCliArguments(args[0 ..< args.len - 2])
+        result.reportPath = args[args.len - 1]
+
+        if not result.hasGapOption:
+            raise newException(
+                ValueError,
+                "Report export requires --gap"
+            )
+
+        if result.reportPath.strip().len == 0:
+            raise newException(
+                ValueError,
+                "Report filename cannot be blank"
+            )
         return
 
     var gapCount = 0
@@ -245,7 +281,7 @@ proc parseCliArguments*(args: seq[string]): CliOptions =
         )
 
     if args.len >= 3 and args[args.len - 2] == "--gap":
-        result.hasGapOtion = true
+        result.hasGapOption = true
         result.gapThreshold = parseFloat(args[args.len - 1])
 
         if result.gapThreshold != result.gapThreshold:
@@ -258,7 +294,7 @@ proc parseCliArguments*(args: seq[string]): CliOptions =
             raise newException(ValueError, "Gap threshold cannot be infinite")
 
     let positionalCount = 
-        if result.hasGapOtion:
+        if result.hasGapOption:
             args.len - 2
         else:
             args.len
@@ -331,6 +367,33 @@ proc findLongestIncidentIndex*(
         if currentDuration > longDuration:
             result = i
 
+proc generateIncidentReport*(
+    incidents: seq[seq[LogEntry]]
+): string = 
+    result = "traceshards Incident Report\n"
+    result.add "Total incidents: " & $incidents.len & "\n"
+
+    for i, incident in incidents:
+        result.add "Incident " & $(i + 1) & ": " &
+            $incident.len & " event(s)\n"
+        result.add "   started: " & incident[0].timestamp & "\n"
+        result.add "   ended: " & incident[incident.len - 1].timestamp & "\n"
+        
+        let duration = calculateTimeGap(incident[0], incident[incident.len - 1])
+        result.add "   duration: " & $duration & " seconds\n"
+
+proc saveIncidentReport*(
+    report: string,
+    filePath: string
+) = 
+    if fileExists(filePath):
+        raise newException(
+            IOError,
+            "Report file already exists: " & filePath
+        )
+
+    writeFile(filePath, report)
+
 proc main() =
     var options: CliOptions
 
@@ -344,30 +407,32 @@ proc main() =
         echo "traceshards - Log Investigation Tool"
         echo ""
         echo "Usage:"
-        echo " traceshards <log-file> [severity] [keyword] [--gap seconds]"
+        echo " traceshards <log-file> [severity] [keyword] [--gap seconds] [--report file]"
         echo ""
         echo "Arguments:"
-        echo " log-file       Path to the log file"
+        echo " log-file        Path to the log file"
         echo " severity        Filter by severity (default: ERROR)"
         echo " keyword         Search log message for a keyword"
         echo ""
         echo "Options:"
         echo " --gap seconds   Detect gaps exceeding the threshold"
-        echo " --help         Display this help message"
+        echo " --report file   Export incident report to a file (requires --gap)"
+        echo " --help          Display this help message"
         echo ""
         echo "Examples:"
         echo " traceshards app.log"
         echo " traceshards app.log WARN"
         echo " traceshards app.log ERROR connection"
         echo " traceshards app.log ERROR connection --gap 2"
+        echo " traceshards app.log ERROR --gap 60 --report incidents.txt"
         quit(0) 
         
 
-    let hasGapOtion = options.hasGapOtion
+    let hasGapOption = options.hasGapOption
 
     var gapThreshold = options.gapThreshold
 
-    if hasGapOtion:
+    if hasGapOption:
        echo "Gap alert threshold: ", gapThreshold, " seconds"
 
     let filePath = options.filePath
@@ -400,12 +465,22 @@ proc main() =
 
     echo "Matching events: ", matches.len
 
-    if hasGapOtion:
+    if hasGapOption:
         let incidents = groupEntriesByGap(matches, gapThreshold)
         echo "Incident groups: ", incidents.len
 
         for i, incident in incidents:
             let duration = calculateTimeGap(incident[0], incident[incident.len - 1])
+
+            if options.reportPath.len > 0:
+                let incidentReport = generateIncidentReport(incidents)
+
+                try:
+                    saveIncidentReport(incidentReport, options.reportPath)
+                    echo "Incident report saced to: ", options.reportPath
+                except IOError as e:
+                    echo "Error saving incident report: ", e.msg
+                    quit(1)
 
             echo " Incident ", i + 1, ": ", incident.len, " event(s), started at ", incident[0].timestamp, ", ended at ", incident[incident.len - 1].timestamp, ", duration: ", duration, "s"
     
@@ -439,7 +514,7 @@ proc main() =
                 echo "  ", entry.timestamp, " | ", entry.message,
                      " (+", gap, "s)"
                     
-                if hasGapOtion and isGapAboveThreshold(matches[i - 1], entry, gapThreshold):
+                if hasGapOption and isGapAboveThreshold(matches[i - 1], entry, gapThreshold):
                     echo " [GAP ALERT] ", gap,
                          "s exceeds ", gapThreshold, "s threshold"
 

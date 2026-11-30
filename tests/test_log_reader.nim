@@ -1,4 +1,4 @@
-import std/[unittest, times]
+import std/[unittest, times, strutils, os]
 import ../src/traceshards
 
 suite "Log Reader":
@@ -374,7 +374,7 @@ suite "Log Reader":
 
         check options.filePath == "samples/timeline_demo.log"
         check options.severity == "ERROR"
-        check options.hasGapOtion == true
+        check options.hasGapOption == true
         check options.gapThreshold == 1.0
 
     test "Parses custom severity case-insensitively":
@@ -385,7 +385,7 @@ suite "Log Reader":
 
         check options.filePath == "samples/timeline_demo.log"
         check options.severity == "WARN"
-        check options.hasGapOtion == false
+        check options.hasGapOption == false
 
     test "Parses custom severity with gap option":
         let options = parseCliArguments(@[
@@ -397,7 +397,7 @@ suite "Log Reader":
 
         check options.filePath == "samples/timeline_demo.log"
         check options.severity == "WARN"
-        check options.hasGapOtion == true
+        check options.hasGapOption == true
         check options.gapThreshold == 2.5
 
     test "Parses keywrod with severity and gap option":
@@ -411,7 +411,7 @@ suite "Log Reader":
 
         check options.severity == "ERROR"
         check options.keyword == "connection"
-        check options.hasGapOtion == true
+        check options.hasGapOption == true
         check options.gapThreshold == 1.0
 
     test "Rejects missing gap threshold":
@@ -457,7 +457,7 @@ suite "Log Reader":
         check options.filePath == "samples/timeline_demo.log"
         check options.severity == "WARN"
         check options.keyword == "connection"
-        check options.hasGapOtion == false
+        check options.hasGapOption == false
 
     test "Rejects duplicate gap options":
         expect(ValueError):
@@ -497,7 +497,7 @@ suite "Log Reader":
         check options.filePath == "samples/timeline_demo.log"
         check options.severity == "ERROR"
         check options.keyword == ""
-        check options.hasGapOtion == false
+        check options.hasGapOption == false
         check options.gapThreshold == 0.0
 
     test "Parses help option":
@@ -789,3 +789,152 @@ suite "Log Reader":
 
         check findBusiestIncidentIndex(incidents) == 0
         check findLongestIncidentIndex(incidents) == 1
+
+    test "Generates incident report summary":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection lost"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:05:00Z",
+                level: "ERROR",
+                message: "Connection timeout"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+
+        let report = generateIncidentReport(incidents)
+
+        check report == 
+            "traceshards Incident Report\n" &
+            "Total incidents: 2\n" &
+            "Incident 1: 1 event(s)\n" &
+            "   started: 2026-11-23T10:00:00Z\n" &
+            "   ended: 2026-11-23T10:00:00Z\n" &
+            "   duration: 0.0 seconds\n" & 
+            "Incident 2: 1 event(s)\n" &
+            "   started: 2026-11-23T10:05:00Z\n" &
+            "   ended: 2026-11-23T10:05:00Z\n" &
+            "   duration: 0.0 seconds\n"
+
+    test "Reports duration of a multi-event incident":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection unstable"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:45Z",
+                level: "ERROR",
+                message: "Connection lost"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check incidents.len == 1
+        check report.contains("   duration: 45.0 seconds\n")
+
+    test "Generates report with no incidents":
+        let incidents: seq[seq[LogEntry]] = @[]
+
+        let report = generateIncidentReport(incidents)
+
+        check report ==
+            "traceshards Incident Report\n" &
+            "Total incidents: 0\n"
+
+    test "Saves incident report to a text file":
+        let filePath = getTempDir() / "traceshards_report_test.txt"
+        let report = "traceshards Incident Report\nTotal incidents: 0\n"
+
+        defer:
+            if fileExists(filePath):
+                removeFile(filePath)
+
+        saveIncidentReport(report, filePath)
+
+        check fileExists(filePath)
+        check readFile(filePath) == report
+
+    test "Does not overwrite existing report files":
+        let filePath = getTempDir() / "traceshards_report_test.txt"
+
+        writeFile(filePath, "Original report")
+
+        defer: 
+            if fileExists(filePath):
+                removeFile(filePath)
+
+        expect(IOError):
+            saveIncidentReport("New report", filePath)
+
+        check readFile(filePath) == "Original report"
+
+    test "Parses report export option":
+        let options = parseCliArguments(@[
+            "samples/timeline_demo.log",
+            "ERROR",
+            "--gap",
+            "60",
+            "--report",
+            "incident-report.txt"
+        ])
+
+        check options.filePath == "samples/timeline_demo.log"
+        check options.severity == "ERROR"
+        check options.hasGapOption == true
+        check options.gapThreshold == 60.0
+        check options.reportPath == "incident-report.txt"
+
+    test "Rejects blank report filenames":
+        expect(ValueError):
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "--report",
+                "   "
+            ])
+
+    test "Rejects duplicate report options":
+        expect(ValueError):
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "--report",
+                "first.txt",
+                "--report",
+                "second.txt"
+            ])
+
+    test "Rejects missing report filename with clear error":
+        var rejected = false
+
+        try:
+            discard parseCliArguments(@[
+                "samples/timeline_demo/log",
+                "--report"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Missing value for --report"
+
+        check rejected
+
+    test "Report export requires gap option":
+        var rejected = false
+
+        try:
+            discard parseCliArguments(@[
+                "samples/timeline_demo.log",
+                "--report",
+                "incident.txt"
+            ])
+        except ValueError as e:
+            rejected = true
+            check e.msg == "Report export requires --gap"
+        
+        check rejected
