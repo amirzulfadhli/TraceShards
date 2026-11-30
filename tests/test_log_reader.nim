@@ -815,10 +815,14 @@ suite "Log Reader":
             "   started: 2026-11-23T10:00:00Z\n" &
             "   ended: 2026-11-23T10:00:00Z\n" &
             "   duration: 0.0 seconds\n" & 
+            "   Events:\n" &
+            "   - 2026-11-23T10:00:00Z | ERROR | Connection lost\n" &
             "Incident 2: 1 event(s)\n" &
             "   started: 2026-11-23T10:05:00Z\n" &
             "   ended: 2026-11-23T10:05:00Z\n" &
-            "   duration: 0.0 seconds\n"
+            "   duration: 0.0 seconds\n" &
+            "   Events:\n" &
+            "   - 2026-11-23T10:05:00Z | ERROR | Connection timeout\n" 
 
     test "Reports duration of a multi-event incident":
         let entries = @[
@@ -1055,3 +1059,83 @@ suite "Log Reader":
             check e.msg == "Missing value for --report"
         
         check rejected
+
+    test "Includes log messages in incident report":
+        let parsed = parseLogFileWithDiagnostics("samples/timeline_demo.log")
+        let incidents = groupEntriesByGap(parsed.entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check report.contains("Connection unstable")
+
+    test "Includes event timestamps in incident report":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection lost"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check report.contains("   - 2026-11-23T10:00:00Z | ERROR | Connection lost\n")
+    
+    test "Includes severity levels in incident report events":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "WARN",
+                message: "Connection unstable"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check report.contains("   - 2026-11-23T10:00:00Z | WARN | Connection unstable\n")
+
+    test "Includes time gaps between report events":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection lost"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:02Z",
+                level: "ERROR",
+                message: "Retry failed"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check report.contains("   - 2026-11-23T10:00:02Z | ERROR | Retry failed (+2.0s)\n")
+
+    test "Resets event time gaps for each incident":
+        let entries = @[
+            LogEntry(
+                timestamp: "2026-11-23T10:00:00Z",
+                level: "ERROR",
+                message: "Connection unstable"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:00:02Z",
+                level: "ERROR",
+                message: "Connection lost"
+            ),
+            LogEntry(
+                timestamp: "2026-11-23T10:05:00Z",
+                level: "ERROR",
+                message: "Retry failed"
+            )
+        ]
+
+        let incidents = groupEntriesByGap(entries, 60.0)
+        let report = generateIncidentReport(incidents)
+
+        check incidents.len == 2
+        check report.contains("Connection lost (+2.0s)\n")
+        check report.contains("2026-11-23T10:05:00Z | ERROR | Retry failed\n")

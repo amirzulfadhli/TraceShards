@@ -422,6 +422,16 @@ proc generateIncidentReport*(
         
         let duration = calculateTimeGap(incident[0], incident[incident.len - 1])
         result.add "   duration: " & $duration & " seconds\n"
+        result.add "   Events:\n"
+
+        for j, entry in incident:
+            result.add "   - " &  entry.timestamp & " | " & entry.level & " | " & entry.message
+
+            if j > 0:
+                let gap = calculateTimeGap(incident[j - 1], entry)
+                result.add " (+" & $gap & "s)"
+            
+            result.add "\n"
 
 proc saveIncidentReport*(
     report: string,
@@ -518,7 +528,7 @@ proc main() =
 
                 try:
                     saveIncidentReport(incidentReport, options.reportPath)
-                    echo "Incident report saced to: ", options.reportPath
+                    echo "Incident report saved to: ", options.reportPath
                 except IOError as e:
                     echo "Error saving incident report: ", e.msg
                     quit(1)
